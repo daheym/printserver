@@ -641,3 +641,35 @@ Contributions are welcome! Please:
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+### Power gate for USB/parallel adapters
+
+Some adapters accept job data even while the printer is off. CUPS can then mark
+that job complete before the 30-second power monitor sees it. The optional
+`power-gated` backend keeps the job pending until the managed plug is on and the
+printer has warmed up, then delegates to the existing `always-available` backend.
+
+The Lexmark configuration uses:
+
+```python
+PRINTERS["Lexmark_OptraN"] = "192.168.178.115"
+PRINTER_WARMUP_SECONDS = {"Lexmark_OptraN": 60}
+```
+
+Install the backend and select it for that queue:
+
+```bash
+sudo install -m 755 power-gated-backend /usr/lib/cups/backend/power-gated
+sudo systemctl restart web-dashboard.service
+sudo lpadmin -p Lexmark_OptraN \
+  -v 'power-gated://Pr%3Flific%20Technology%20Inc./IEEE-1284%20Controller'
+```
+
+The new backend queries the local dashboard's
+`GET /api/plug/<printer>/status` endpoint. It does not need Tapo credentials or
+additional sudo privileges. A warm printer transmits immediately. If the status
+service is unavailable, the job is retained and retried rather than sent to an
+unpowered adapter. The normal installer also installs this backend; existing
+queues are only switched when explicitly configured with `power-gated://`.
+
+Run the gate's checks with `python3 -m unittest -v test_power_gated_backend.py`.

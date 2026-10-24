@@ -202,6 +202,7 @@ install_custom_backend() {
     # Install the always-available backend
     sudo cp always-available-backend /usr/lib/cups/backend/always-available
     sudo chmod +x /usr/lib/cups/backend/always-available
+    sudo install -m 755 power-gated-backend /usr/lib/cups/backend/power-gated
 
     # Configure sudo permissions for CUPS lp user
     echo "lp ALL=(ALL) NOPASSWD:SETENV: /usr/lib/cups/backend/usb" | sudo tee /etc/sudoers.d/cups-usb

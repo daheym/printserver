@@ -1,0 +1,85 @@
+#!/usr/bin/python3
+"""Keep the CUPS job pending until its managed printer has powered up."""
+import json
+import os
+import subprocess
+import sys
+import time
+from urllib.parse import quote
+from urllib.request import urlopen
+
+ORIGINAL_BACKEND = "/usr/lib/cups/backend/always-available"
+MAX_WAIT_SECONDS = 240
+POLL_SECONDS = 2
+
+
+def get_power_status(printer):
+    url = "http://127.0.0.1:5000/api/plug/" + quote(printer, safe="") + "/status"
+    with urlopen(url, timeout=10) as response:
+        return json.load(response)
+
+
+def wait_for_power(printer, fetch_status=None, clock=None, sleep=None):
+    fetch_status = fetch_status or get_power_status
+    clock = clock or time.monotonic
+    sleep = sleep or time.sleep
+    deadline = clock() + MAX_WAIT_SECONDS
+    first_on = None
+    last_message = None
+    while clock() < deadline:
+        try:
+            status = fetch_status(printer)
+            if status["plug_status"]:
+                if first_on is None:
+                    first_on = clock()
+                # If the plug cannot report uptime, wait a full warm-up interval
+                # from our first observation of power, rather than guessing.
+                on_seconds = status.get("on_seconds")
+                if on_seconds is None:
+                    on_seconds = clock() - first_on
+                remaining = max(0, float(status["warmup_seconds"]) - on_seconds)
+                if remaining == 0:
+                    print("INFO: Printer power and warm-up ready; transmitting job", file=sys.stderr, flush=True)
+                    return
+                message = "INFO: Waiting for printer warm-up (%d seconds remaining)" % remaining
+            else:
+                first_on = None
+                message = "INFO: Waiting for printserver to power on " + printer
+        except (OSError, ValueError, KeyError, TypeError):
+            message = "INFO: Waiting for printserver power status; job data retained"
+        if message != last_message:
+            print(message, file=sys.stderr, flush=True)
+            last_message = message
+        sleep(POLL_SECONDS)
+    raise TimeoutError("Printer power/warm-up not ready; retrying without transmitting data")
+
+
+def main():
+    if len(sys.argv) == 1:
+        result = subprocess.run([ORIGINAL_BACKEND], capture_output=True)
+        sys.stdout.buffer.write(result.stdout.replace(b"always-available://", b"power-gated://"))
+        sys.stderr.buffer.write(result.stderr)
+        return result.returncode
+    if len(sys.argv) not in (6, 7):
+        print("ERROR: Invalid CUPS backend arguments", file=sys.stderr)
+        return 1
+    printer = os.environ.get("PRINTER")
+    uri = os.environ.get("DEVICE_URI", "")
+    if not printer or not uri.startswith("power-gated://"):
+        print("ERROR: Missing printer or power-gated device URI", file=sys.stderr)
+        return 1
+    try:
+        # Do not read stdin or invoke USB before this succeeds. The pending job
+        # gives the existing 30-second power monitor time to notice it.
+        wait_for_power(printer)
+    except TimeoutError as exc:
+        print("ERROR: " + str(exc), file=sys.stderr, flush=True)
+        return 6  # CUPS_BACKEND_RETRY: preserve and reschedule the job.
+    env = os.environ.copy()
+    env["DEVICE_URI"] = uri.replace("power-gated://", "always-available://", 1)
+    os.execve(ORIGINAL_BACKEND, [ORIGINAL_BACKEND] + sys.argv[1:], env)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

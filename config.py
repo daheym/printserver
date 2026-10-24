@@ -5,9 +5,12 @@ import os
 # Map CUPS printer name -> Tapo plug IP
 PRINTERS = {
     "HP_LaserJet_CP1525N": "192.168.178.114",
-    # "Lexmark_Optra_N": "192.168.178.115",
+    "Lexmark_OptraN": "192.168.178.115",
     "HP_Laserjet_2100TN": "192.168.178.116"
 }
+
+# Minimum powered-on time before a power-gated backend transmits job data.
+PRINTER_WARMUP_SECONDS = {"Lexmark_OptraN": 60}
 
 # Tapo credentials - loaded from .tapo_credentials file
 def load_key_value_file(path):

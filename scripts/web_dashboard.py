@@ -13,7 +13,7 @@ from kasa import Discover
 
 # Add parent directory to path for config import
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
-from config import PRINTERS, TAPO_EMAIL, TAPO_PASSWORD
+from config import PRINTERS, PRINTER_WARMUP_SECONDS, TAPO_EMAIL, TAPO_PASSWORD
 from runtime_config import (
     disable_auto_off as disable_auto_off_config,
     disable_auto_off_for_job,
@@ -831,6 +831,24 @@ async def control_plug(ip, action):
         print(f"Error controlling plug {ip}: {e}")
         return False
 
+
+async def get_plug_power_details(ip):
+    """Read power uptime for backends that must wait before transmitting."""
+    plug = None
+    try:
+        plug = await Discover.discover_single(
+            ip, username=TAPO_EMAIL, password=TAPO_PASSWORD
+        )
+        await plug.update()
+        on_seconds = None
+        on_since = plug.on_since if plug.is_on else None
+        if on_since is not None:
+            on_seconds = max(0, int((plug.time - on_since).total_seconds()))
+        return {"plug_status": plug.is_on, "on_seconds": on_seconds}
+    finally:
+        if plug is not None and getattr(plug, "protocol", None):
+            await plug.protocol.close()
+
 def cancel_print_job(printer, job_id):
     """Cancel a specific CUPS print job."""
     try:
@@ -920,6 +938,19 @@ def get_status():
         },
         'timestamp': now
     })
+
+@app.route('/api/plug/<printer>/status', methods=['GET'])
+def get_printer_power_details(printer):
+    if printer not in PRINTERS:
+        return jsonify({'error': 'Printer not found'}), 404
+    try:
+        details = asyncio.run(get_plug_power_details(PRINTERS[printer]))
+    except Exception as exc:
+        app.logger.warning("Power status failed for %s: %s", printer, type(exc).__name__)
+        return jsonify({'error': 'Unable to read printer power status'}), 503
+    details['warmup_seconds'] = PRINTER_WARMUP_SECONDS.get(printer, 60)
+    return jsonify(details)
+
 
 @app.route('/api/plug/<printer>/<action>', methods=['POST'])
 def control_printer_plug(printer, action):
