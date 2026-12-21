@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print Server Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+    <symbol id="printer" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-3M6 14h12v7H6zM17.5 11h.5"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5m5 5a9 9 0 0 1-15 6l-3-3m0 5v-5h5"/></symbol>
+    <symbol id="power" viewBox="0 0 24 24"><path d="M12 2v10M6.5 5.5a9 9 0 1 0 11 0"/></symbol>
+    <symbol id="queue" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="8" rx="2"/><path d="M4 16h16M6 21h12"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M3 4v5h5M3 9a9.3 9.3 0 1 1 .5 7M12 7v5l3 2"/></symbol>
+    <symbol id="page" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8m-8 4h5"/></symbol>
+    <symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 0v4m0 8 3-4m3-2 2-2"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></symbol>
+    <symbol id="resume" viewBox="0 0 24 24"><path d="m6 4 13 8-13 8z"/></symbol>
+  </svg>
+  {% macro icon(name) -%}
+    <svg class="icon" aria-hidden="true"><use href="#{{ name }}"/></svg>
+  {%- endmacro %}
+  <header>
+    <div class="wrap row">
+      <h1><span class="logo">{{ icon('printer') }}</span>Print Server</h1>
+      <div class="sync">
+        <span id="last-update">Connecting…</span>
+        <button id="refresh-button" aria-label="Refresh dashboard">{{ icon('refresh') }}<span>Refresh</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p id="error" role="alert" hidden></p>
+    <div class="row heading">
+      <h2>Printers <span class="count" id="printer-count"></span></h2>
+      <span class="interval">{{ icon('timer') }} Updates every 30s</span>
+    </div>
+    <div id="printers-container">Checking printers…</div>
+    <template id="printer-card">
+      <article class="card printer-card">
+        <div class="row">
+          <h3></h3>
+          <span class="badge"></span>
+        </div>
+        <div class="drawing"><img width="204" height="136" alt=""></div>
+        <div class="row controls">
+          <div class="info">{{ icon('page') }}<div><span class="queued"></span><small></small></div></div>
+          <button class="power">{{ icon('power') }}<span></span></button>
+        </div>
+      </article>
+    </template>
+
+    <div class="jobs-grid">
+      <section class="card">
+        <h2>{{ icon('queue') }}Print queue <span id="queue-count" class="count"></span></h2>
+        <div id="jobs-container" class="jobs">Loading queue…</div>
+      </section>
+      <section class="card">
+        <h2>{{ icon('history') }}Recently completed</h2>
+        <div id="recent-jobs-container" class="jobs">Loading history…</div>
+      </section>
+    </div>
+    <template id="empty">
+      <div class="empty">
+        <svg width="84" height="66" viewBox="0 0 84 66" fill="none" aria-hidden="true">
+          <ellipse cx="42" cy="58" rx="34" ry="5" fill="#eaf0fc"/>
+          <g stroke="#98b3ec" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
+            <path fill="#dbe7fd" d="M11 38 22 17h40l11 21v16H11z"/>
+            <rect x="25" y="8" width="34" height="37" rx="4" fill="white"/>
+            <path d="M32 17h19m-19 6h12M13 18l-5-3m12-5-2-5m50 10 5-4"/>
+            <path d="M11 38h19l4 7h16l4-7h19v14q0 5-5 5H16q-5 0-5-5z" fill="#eef4ff"/>
+          </g>
+          <circle cx="60" cy="35" r="11" fill="#4879ed" stroke="white" stroke-width="2.5"/>
+          <path d="m55.5 35 3 3 6-6" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <strong>No pending jobs</strong>
+        <span>New print jobs will appear here.</span>
+      </div>
+    </template>
+    <template id="job">
+      <div class="job">
+        <span class="file-icon">{{ icon('page') }}</span>
+        <div class="details"><strong></strong><span></span></div>
+        <div class="metadata"><time></time><span></span></div>
+        <button class="cancel" hidden>Cancel</button>
+      </div>
+    </template>
+
+    <section class="card settings">
+      <div>
+        <h2>{{ icon('timer') }}Auto-off <span class="badge" id="auto-off-status"></span></h2>
+        <p id="trigger"></p>
+      </div>
+      <form id="delay-form">
+        <label for="turnOffDelay">Idle delay</label>
+        <div class="field"><input type="number" id="turnOffDelay" required min="60" max="3600" disabled aria-label="Idle delay in seconds">sec</div>
+        <button id="save" disabled>Save</button>
+      </form>
+      <button id="toggle" disabled>{{ icon('pause') }}<span>Pause auto-off</span></button>
+    </section>
+    <div id="notice" role="status"></div>
+  </main>
+</body>
+</html>

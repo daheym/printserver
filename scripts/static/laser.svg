@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 204 136">
+  <defs>
+    <linearGradient id="shell" x2=".1" y2="1"><stop stop-color="#f9faf9"/><stop offset="1" stop-color="#c9cecf"/></linearGradient>
+    <linearGradient id="edge" x2="1" y2=".3"><stop stop-color="#818c94"/><stop offset="1" stop-color="#bcc4c7"/></linearGradient>
+    <linearGradient id="lid" x2=".1" y2="1"><stop stop-color="#e4e6e5"/><stop offset="1" stop-color="#fafbf9"/></linearGradient>
+    <linearGradient id="tray" x2="0" y2="1"><stop stop-color="#6b7781"/><stop offset=".95" stop-color="#a8b2bc"/></linearGradient>
+    <pattern id="vents" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M1 0v3" stroke="#586670"/></pattern>
+    <filter id="blur" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>
+  </defs>
+  <path d="m13 106 51-19 125 9-56 29z" fill="#3c4d64" opacity=".27" filter="url(#blur)"/>
+  <path d="m26 102 111 10 40-22v10l-41 21-110-12z" fill="#465363"/>
+  <path d="m131 42 44-22q9 2 9 11v62q0 6-6 8l-42 20z" fill="url(#edge)"/>
+  <path d="m19 39 5-8 42-16q6-2 12-1l95 6q6 0 9 5l-42 23z" fill="url(#lid)" stroke="#bbc4ce"/>
+  <path d="M33 31 69 18l86 6-35 16z" fill="#83919b"/>
+  <path d="M36 31 69 20l83 6-32 13z" fill="url(#tray)"/>
+  <path d="M46 30 58 26l76 6-14 6z" fill="#364350"/>
+  <path d="m20 39 112 8q7 1 7 8v60q0 6-6 5L25 108q-6-1-6-6z" fill="url(#shell)" stroke="#a8b4bf"/>
+  <path d="M19 48v-9q0-8 8-7l104 9q8 1 8 10v7z" fill="url(#lid)"/>
+  <path d="m19 49 120 10M19 89l120 12 45-22" fill="none" stroke="#9aa5ae"/>
+  <path d="m34 50 89 8v39l-89-9z" fill="url(#shell)" stroke="#9eabb5"/>
+  <path d="m56 53 44 4-4 4-36-3z" fill="#77838b"/>
+  <path d="m22 92 114 12v12q0 3-4 3L26 107q-4 0-4-4z" fill="url(#shell)" stroke="#9eabb5"/>
+  <path d="m56 96 44 5-5 5-34-4z" fill="#65717e"/>
+  <path d="m29 34 86 8-3 3-79-7z" fill="#a3aeb6"/>
+  <path d="m128 39 25-11 13 1-24 12q-4 2-8 1z" fill="#8997a2"/>
+  <ellipse cx="139" cy="38" rx="4" ry="2" fill="#4b8c91"/>
+  <g fill="#e1e6e9"><ellipse cx="146" cy="35" rx="2.3" ry="1.3"/><ellipse cx="151" cy="33" rx="2.3" ry="1.3"/><ellipse cx="156" cy="31" rx="2.3" ry="1.3"/></g>
+  <path d="m145 53 34-16v22l-34 16z" fill="url(#vents)"/>
+  <path d="m145 85 32-15v5l-32 15z" fill="#8b969f"/>
+  <path d="m41 76 18 2m-18 1 13 1" stroke="#8c979e" stroke-width="1.6"/>
+  <path d="m28 96 2 .3v7l-2-.3z" fill="#687786"/>
+</svg>

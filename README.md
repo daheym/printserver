@@ -427,6 +427,10 @@ python scripts/test_energy.py
 
 ## Usage
 
+### Manual duplex on HP printers
+
+The [manual duplex guide](docs/manual-duplex.md) includes two-pass CUPS commands for the LaserJet 2100TN and CP1525N, tray directions and a [four-page test PDF](docs/duplex-check.pdf).
+
 ### Web Dashboard
 The web dashboard provides a user-friendly interface to monitor and control your print server.
 
@@ -458,7 +462,7 @@ sudo systemctl status web-dashboard
 The dashboard will then be available at `http://localhost:5000` and start automatically on boot.
 
 **Features:**
-- **Monitor Print Jobs**: Real-time status of all configured printers
+- **Monitor Print Jobs**: Printer power, queue counts and auto-off status refresh every 30 seconds or on demand
 - **View Pending Jobs**: Detailed list of all queued print jobs with user and file information
 - **Recent Completed Jobs**: Shows completion time, human-readable job size, and page count when CUPS page logging is enabled
 - **Manual Plug Control**: Turn printers on/off manually
