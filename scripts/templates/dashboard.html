@@ -34,6 +34,20 @@
 
   <main class="wrap">
     <p id="error" role="alert" hidden></p>
+    <div id="reloads" aria-live="polite"></div>
+    <template id="reload-card">
+      <section class="card reload">
+        <div class="reload-copy">
+          <h2>{{ icon('printer') }}<span></span></h2>
+          <p class="reload-meta"></p>
+          <p class="directions"></p>
+        </div>
+        <div class="reload-actions">
+          <button class="continue">{{ icon('resume') }}Continue printing</button>
+          <button class="stop-job">Cancel job</button>
+        </div>
+      </section>
+    </template>
     <div class="row heading">
       <h2>Printers <span class="count" id="printer-count"></span></h2>
       <span class="interval">{{ icon('timer') }} Updates every 30s</span>

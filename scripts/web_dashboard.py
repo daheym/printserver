@@ -13,6 +13,7 @@ from kasa import Discover
 
 # Add parent directory to path for config import
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+import manual_duplex as duplex
 from config import PRINTERS, PRINTER_WARMUP_SECONDS, TAPO_EMAIL, TAPO_PASSWORD
 from runtime_config import (
     disable_auto_off as disable_auto_off_config,
@@ -444,6 +445,9 @@ def control_printer_plug(printer, action):
     if action not in ['on', 'off']:
         return jsonify({'error': 'Invalid action'}), 400
 
+    if action == 'off' and printer in duplex.DRIVERS and duplex.exchange(printer):
+        return jsonify({'error': 'Finish or cancel the manual duplex job first.'}), 409
+
     ip = PRINTERS[printer]
     success = asyncio.run(control_plug(ip, action))
 
@@ -516,6 +520,29 @@ def enable_auto_off():
     except Exception as e:
         print(f"Error enabling auto-off: {e}")
         return jsonify({'error': 'Failed to enable auto-off'}), 500
+
+@app.get('/api/duplex')
+def waiting_for_reload():
+    waiting = {}
+    for queue in duplex.DRIVERS.keys() & PRINTERS.keys():
+        state = duplex.exchange(queue)
+        if state:
+            waiting[queue] = state
+    return jsonify(waiting), 200, {'Cache-Control': 'no-store'}
+
+
+@app.post('/api/jobs/<printer>/<int:job_id>/continue')
+def continue_duplex(printer, job_id):
+    if printer not in PRINTERS or printer not in duplex.DRIVERS:
+        return jsonify({'error': 'Unknown manual duplex printer'}), 404
+    data = request.get_json(silent=True)
+    token = data.get('token') if isinstance(data, dict) else None
+    if not isinstance(token, str) or len(token) != 32:
+        return jsonify({'error': 'Missing reload confirmation'}), 400
+    if duplex.exchange(printer, f'continue {job_id} {token}') is not True:
+        return jsonify({'error': 'This reload request is no longer active. Refresh the dashboard.'}), 409
+    return jsonify({'success': True})
+
 
 @app.route('/api/jobs')
 def get_jobs():

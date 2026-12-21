@@ -252,3 +252,25 @@ input { width: 62px; border: 0; outline: none; font-size: 14px; color: var(--ink
   .power { padding: 0 9px; }
   .info { font-size: 12px; }
 }
+
+.reload {
+  margin-bottom: 18px;
+  border-color: #aac6ff;
+  background: linear-gradient(110deg, #edf4ff, #fff);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.reload-copy { max-width: 700px; }
+.reload-meta { font-size: 13px; color: #435976; margin: 6px 0 10px 31px; }
+.directions { margin-left: 31px; line-height: 1.6; }
+.reload-actions { display: grid; gap: 8px; }
+.continue { color: white; background: var(--blue); border-color: var(--blue); }
+.continue:hover:enabled { background: #134cbf; border-color: #134cbf; }
+.stop-job { background: transparent; border-color: transparent; box-shadow: none; }
+@media (max-width: 680px) {
+  .reload { display: block; }
+  .reload-meta, .directions { margin-left: 0; }
+  .reload-actions { margin-top: 15px; }
+}

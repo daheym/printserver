@@ -1,63 +1,77 @@
-# Manual duplex on the two HP queues
+# Manual duplex from Windows
 
-For a PDF, use **two one-sided jobs**. Print the backs first, reload the sheets, then print the fronts. Both queues already support the page selection needed for this. You can also use an application's even/odd and reverse-order controls if it has them.
+Use the normal Windows print dialog with either HP queue. The Pi sends the fronts, waits for you to reload the paper, then sends the backs. The Lexmark uses its own backend. All three printers retain their usual one-sided defaults.
 
-| Queue | Installed driver | First pass | Reload for second pass |
+## First print
+
+1. Open the [four-page check PDF](duplex-check.pdf). Use two sheets of plain A4 paper. Leave the 2100TN's rear bin closed so sheets collect face down in the top bin.
+2. Select **HP LaserJet CP1525N** or **HP LaserJet 2100TN** on the Pi. Choose **Print on both sides → Flip on long edge** in the application's print settings. Use one copy and one page per side. In Word, choose the standard duplex option. Word's separate manual mode would split the job itself.
+3. Open the [print dashboard](http://raspberrypi.local:5000/) on your phone or computer. Refresh any tab that was already open when the feature was installed. The dashboard checks for reload requests every four seconds.
+4. **Wait until every front has come out.** The USB transfer can finish before the printer finishes feeding paper. For this test you should see pages 1 and 3. Keep the stack face down with page 3's sheet on top.
+5. Reload using the table below. Click **Continue printing** on the card for your printer and job number. To abandon the job, remove any reloaded paper before clicking **Cancel job** so the next job gets clean paper.
+
+| Printer | Where to put the sheets | Long edge, portrait | Short edge, portrait |
 | --- | --- | --- | --- |
-| `HP_Laserjet_2100TN` | hpcups 3.22.10, duplexer set to absent | Even pages in ascending order, rear bin open | Tray 1, blank side up, top edge in first, rear bin closed |
-| `HP_LaserJet_CP1525N` | CP1520 series PostScript, no duplex setting | Even pages in reverse order, normal output bin | Tray 2, blank side up, top edge at the back |
+| LaserJet CP1525N | Tray 2, printed side down, on top of any unused sheets | Top edge toward the back of the tray | Bottom edge toward the back |
+| LaserJet 2100TN | Tray 1, the folding multipurpose tray, printed side down | Top edge toward the printer | Bottom edge toward the printer |
 
-The 2100TN's `OptionDuplex` describes hardware. Leave it set to `False`. Neither queue's driver offers a manual reload prompt. The CP1525N's manual feed setting selects a paper source.
+For landscape pages, use the physical sheet's feed direction. Keeping the face-down stack in the same orientation as it left the top bin is the starting point for long-edge printing. Rotate the stack in its plane by 180 degrees for short-edge printing.
 
-## Check with two sheets
+The backs print in reverse order, 4 then 2. Turn the sheets like a book for the long-edge test. Pages 1/2 and 3/4 should be paired with the arrows pointing to the same edge. If the backs are upside down, rotate the stack 180 degrees next time while keeping it face down. If the pairs are wrong, check which sheet feeds first.
 
-Use [duplex-check.pdf](duplex-check.pdf) from the project directory on the Pi. The commands below print real jobs. Choose the section for **one** printer and run each command separately. Use plain A4, portrait, one copy, long-edge binding. Keep the queue clear until both passes finish so another job cannot take your reloaded sheets.
+- For an odd number of pages, **set aside the last printed front** before reloading. Its back stays blank. One-page jobs need no confirmation.
+- For multiple copies, reload once per copy. Keep enough blank paper in the regular cassette for the next copy.
+- Other jobs on the same queue wait. The power monitor sees a pending job throughout and the dashboard blocks power-off during the reload. CUPS cancellation or its job time limit can end a waiting job. Avoid restarting CUPS or the Pi mid-job, since the scheduler may start a job over.
+- Anyone with access to this trusted-LAN dashboard can release or cancel a waiting job. Check the printer and job number before continuing.
 
-### HP LaserJet 2100TN
+## If Windows still offers only one-sided printing
 
-1. Open the **rear output bin**. Leave Tray 1 empty and supply plain paper from the cassette. Print pages 2 and 4.
+Close and reopen the print dialog and check **Printing preferences** for the selected HP queue. In Edge, Ctrl+Shift+P opens the Windows system dialog. The CP1525N used to advertise one-sided printing only. If Windows has retained that capability list, rediscover the shared printer on the Pi or add it by IPP URL and verify it before removing an older connection.
 
-   ```sh
-   lp -d HP_Laserjet_2100TN -o media=A4 -o sides=one-sided -o page-set=even -o outputorder=normal docs/duplex-check.pdf
-   ```
+- `ipp://raspberrypi.local:631/printers/HP_LaserJet_CP1525N`
+- `ipp://raspberrypi.local:631/printers/HP_Laserjet_2100TN`
 
-2. Wait until both sheets come out. Turn the stack over as a unit, side to side. Load **Tray 1** with page 2's sheet on top, printed faces down, arrows pointing into the printer. **Close the rear bin**.
-3. Print pages 1 and 3. `MPTray` is the installed driver's multipurpose source. Confirm that the printer takes paper from Tray 1.
+In Windows PowerShell, check the capabilities that Windows sees.
 
-   ```sh
-   lp -d HP_Laserjet_2100TN -o media=A4 -o sides=one-sided -o InputSlot=MPTray -o page-set=odd -o outputorder=normal docs/duplex-check.pdf
-   ```
+```powershell
+Add-Type -AssemblyName System.Printing
+Add-Type -AssemblyName ReachFramework
+$server = New-Object System.Printing.LocalPrintServer
+$server.GetPrintQueues() |
+    Where-Object { $_.Name -like '*HP*' } |
+    ForEach-Object {
+        [PSCustomObject]@{
+            Printer = $_.Name
+            Duplex = $_.GetPrintCapabilities().DuplexingCapability -join ', '
+        }
+    }
+```
 
-See the [HP LaserJet 2100 series user guide, printed pages 40–41](https://descargas.grancanaria.com/interno/Manuales%20impresoras%20y%20multifuncion/Impresoras/HP/Laserjet%202100/HP_2100.pdf#page=52) for the rear-bin method and binding directions.
+Look for `TwoSidedLongEdge` and `TwoSidedShortEdge`. The built-in Microsoft IPP Class Driver uses standard duplex choices. Confirmation takes place on the dashboard.
 
-### HP LaserJet CP1525N
+## Installation and maintenance
 
-1. Use the normal top output bin and Tray 2. Print pages 4 and 2, in that order.
+The installer targets the two queue names above with the CP1520 PostScript and 2100 hpcups PPDs and the project's `always-available` backend. It requires the existing CUPS filters, qpdf, Python 3 and systemd. The dashboard account needs membership in `lpadmin` or root access to the reload sockets. Run from the project root when both queues are idle.
 
-   ```sh
-   lp -d HP_LaserJet_CP1525N -o media=A4 -o sides=one-sided -o InputSlot=Tray2 -o page-set=even -o outputorder=reverse docs/duplex-check.pdf
-   ```
+```sh
+sudo apt-get install qpdf
+sudo scripts/install_manual_duplex.sh
+sudo systemctl restart web-dashboard
+```
 
-2. Wait for both sheets. Remove the unused paper from **Tray 2**. Keep the printed stack face down, page 2's sheet on top. The blank sides should face up with the arrows pointing to the back of the tray.
-3. Print pages 1 and 3, then put the unused paper back.
+The installer saves the original PPDs and backend in `/var/backups/printserver-duplex`. Re-run it after changing the filter or backend. To restore the saved drivers and backend with the queues idle, use `sudo scripts/install_manual_duplex.sh restore`. This restores the original PPD defaults as well.
 
-   ```sh
-   lp -d HP_LaserJet_CP1525N -o media=A4 -o sides=one-sided -o InputSlot=Tray2 -o page-set=odd -o outputorder=normal docs/duplex-check.pdf
-   ```
+The extra CUPS filter accepts PDF and jobs CUPS converts to PDF, including PWG Raster. It applies page selection and layout before splitting with qpdf. Each pass is rendered with hardware duplex off. Jobs bypassing PDF conversion, including raw printer-language submissions, are unsuitable for manual duplex. Use the IPP queue. Keep the 2100TN's **Duplexer Installed** setting off.
 
-HP's [paper orientation table](https://h10032.www1.hp.com/ctg/Manual/c01945700.pdf#page=61) and [Windows reload diagram](https://h10032.www1.hp.com/ctg/Manual/c01945700.pdf#page=76) agree on the blank side facing up. The [Mac instructions](https://h10032.www1.hp.com/ctg/Manual/c01945700.pdf#page=45) conflict with these. The steps above follow the tray table for ordinary one-sided CUPS jobs. Reverse order on the first pass puts page 2 on top of the face-down stack.
+The backend retains one CUPS job and one queue slot. It holds private temporary printer data and opens a local socket under `/run/printserver-duplex` for each wait. A confirmation is valid only for the matching queue, job and copy. A failed transfer cancels the duplex job to avoid automatically reprinting fronts. The same printer's subsequent jobs can then start.
 
-## Check the result
+Run the offline checks with `venv/bin/python -m unittest test_manual_duplex test_power_gated_backend`. They do not send anything to a printer. To print a real calibration job from the Pi instead of Windows, run one of these commands, then follow the dashboard instructions.
 
-- Flip each sheet like a book. Pages **1 and 2** should share one sheet and **3 and 4** the other. The arrows on both faces should point to the same edge.
-- If the backs are upside down, rotate the stack 180 degrees in the tray next time, keeping the same face up. If the pairs are wrong, check that the sheet bearing page 2 feeds first, followed by 4, 6, and so on.
-- For a longer PDF, replace the path in both commands. For an **odd page count**, put one blank sheet **under** the reloaded stack for the last front. For a single page, print normally.
-- The Pi's `pdftopdf` filter was checked offline with both installed PPDs. A five-page PDF produced 2, 4 in normal even mode, 4, 2 in reverse even mode and 1, 3, 5 in normal odd mode. Physical feed direction and tray selection still need the two-sheet check.
+```sh
+lp -d HP_LaserJet_CP1525N -o media=A4 -o sides=two-sided-long-edge docs/duplex-check.pdf
+lp -d HP_Laserjet_2100TN -o media=A4 -o sides=two-sided-long-edge docs/duplex-check.pdf
+```
 
-## If you want a dashboard button
+## Model references
 
-A PDF-only workflow could show the model-specific reload step, wait for **Print second side**, then submit the odd pages. Have it check the queue again before the second pass and allow cancellation. For shared use, reserve the printer during reloading, limit access to the submitting user and expire abandoned documents. Avoid holding a second job indefinitely in CUPS because this project's power monitor treats jobs listed by `lpstat -o` as activity.
-
-For Windows clients using Samba, first check the application's even/odd options or the HP driver's manual duplex setting. A client may already have converted its document to printer commands before the Pi sees it. A PDF workflow on the Pi needs the original PDF. The existing USB backend can remain unchanged.
-
-See [CUPS print options](https://www.cups.org/doc/options.html) and the [lp manual](https://www.cups.org/doc/man-lp.html) for job options and holding or releasing jobs.
+The [CP1520 series paper orientation table](https://h10032.www1.hp.com/ctg/Manual/c01945700.pdf#page=61) and [Windows reload diagram](https://h10032.www1.hp.com/ctg/Manual/c01945700.pdf#page=76) show the printable side facing up in Tray 2. The [2100 series guide](https://descargas.grancanaria.com/interno/Manuales%20impresoras%20y%20multifuncion/Impresoras/HP/Laserjet%202100/HP_2100.pdf#page=52) describes Tray 1 and both binding directions. The 2100 uses PCL source 4 for Tray 1, which this hpcups PPD calls `Lower`. See the [HP PCL source table](https://www.hp.com/ctg/Manual/bpl13206.pdf#page=168).

@@ -429,7 +429,7 @@ python scripts/test_energy.py
 
 ### Manual duplex on HP printers
 
-The [manual duplex guide](docs/manual-duplex.md) includes two-pass CUPS commands for the LaserJet 2100TN and CP1525N, tray directions and a [four-page test PDF](docs/duplex-check.pdf).
+With the [manual duplex integration](docs/manual-duplex.md) installed, select **Print on both sides** in Windows for the LaserJet 2100TN or CP1525N. Wait for the fronts, reload the sheets as shown on the dashboard and select **Continue printing**. The printer stays on and other jobs on that queue wait. Start with the [four-page test PDF](docs/duplex-check.pdf).
 
 ### Web Dashboard
 The web dashboard provides a user-friendly interface to monitor and control your print server.

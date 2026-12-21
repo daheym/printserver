@@ -6,6 +6,8 @@ const delay = byId("turnOffDelay");
 const refreshButton = byId("refresh-button");
 const toggle = byId("toggle");
 const updated = byId("last-update");
+let reloadRevision = 0;
+let reloadKey = "";
 let loaded = false;
 let edited = false;
 let paused = false;
@@ -56,6 +58,7 @@ function printerCard(queue, printer, jobs) {
   const button = card.querySelector("button");
   const action = on ? "off" : "on";
   button.classList.add(action);
+  button.dataset.queue = queue;
   button.querySelector("span").textContent = "Turn " + action;
   button.setAttribute("aria-label", "Turn " + action + " " + name);
   button.addEventListener("click", () => {
@@ -131,6 +134,57 @@ async function request(url, options) {
   return response.json();
 }
 
+function reloadCard(queue, job) {
+  const card = clone("reload-card");
+  const name = printerName(queue);
+  const sheets = Math.floor(job.pages / 2);
+  const color = queue === "HP_LaserJet_CP1525N";
+  const longEdge = job.binding === "long";
+  const tray = color ? "Tray 2" : "Tray 1 (multipurpose)";
+  const edge = longEdge ? "top" : "bottom";
+  const copy = job.copies > 1 ? " · Copy " + job.copy + " of " + job.copies : "";
+  card.querySelector("h2 span").textContent = "Reload paper · " + name;
+  card.querySelector(".reload-meta").textContent = "Job #" + job.job_id + copy + " · " +
+    job.pages + " pages · " + (longEdge ? "Long" : "Short") + "-edge binding";
+  const instructions = ["Wait until all sheets are out."];
+  if (job.pages % 2) instructions.push("Set aside the last sheet. Its back stays blank.");
+  instructions.push("Load " + sheets + (sheets === 1 ? " sheet" : " sheets in output order") +
+    " in " + tray + ", printed side down, " + edge + " edge " +
+    (color ? "toward the back of the tray." : "toward the printer."));
+  if (sheets > 1) instructions.push("Keep the top sheet on top.");
+  card.querySelector(".directions").textContent = instructions.join(" ");
+  const path = "/api/jobs/" + encodeURIComponent(queue) + "/" + job.job_id;
+  card.querySelector(".continue").addEventListener("click", () =>
+    change(path + "/continue", "Printing the backs on " + name, {token: job.token}));
+  card.querySelector(".stop-job").addEventListener("click", () => {
+    if (confirm("Cancel job #" + job.job_id + " on " + name + "? Remove reloaded sheets first.")) {
+      change(path + "/cancel", "Job #" + job.job_id + " cancelled");
+    }
+  });
+  return card;
+}
+
+async function refreshReloads() {
+  const id = ++reloadRevision;
+  try {
+    const waiting = await request("/api/duplex");
+    if (id !== reloadRevision) return;
+    const key = JSON.stringify(waiting);
+    if (key !== reloadKey) {
+      byId("reloads").replaceChildren(...Object.entries(waiting).map(([q, job]) => reloadCard(q, job)));
+      reloadKey = key;
+    }
+    for (const button of document.querySelectorAll(".power.off")) {
+      button.disabled = saving || Boolean(waiting[button.dataset.queue]);
+    }
+  } catch (error) {
+    if (id === reloadRevision) {
+      byId("reloads").textContent = "Reload status unavailable. Retrying…";
+      reloadKey = "";
+    }
+  }
+}
+
 async function refresh() {
   const id = ++revision;
   refreshButton.disabled = true;
@@ -171,7 +225,10 @@ async function refresh() {
     byId("error").hidden = false;
     console.error(error);
   } finally {
-    if (id === revision) refreshButton.disabled = false;
+    if (id === revision) {
+      refreshButton.disabled = false;
+      if (!saving) await refreshReloads();
+    }
   }
 }
 
@@ -189,7 +246,7 @@ async function change(url, message, body) {
       options.body = JSON.stringify(body);
     }
     await request(url, options);
-    if (body && delay.valueAsNumber === body.turn_off_delay) edited = false;
+    if (body?.turn_off_delay !== undefined && delay.valueAsNumber === body.turn_off_delay) edited = false;
     clearTimeout(noticeTimer);
     byId("notice").textContent = message;
     noticeTimer = setTimeout(() => byId("notice").textContent = "", 3500);
@@ -201,6 +258,7 @@ async function change(url, message, body) {
     buttons.forEach(button => button.disabled = false);
     byId("save").disabled = paused;
     refreshButton.disabled = false;
+    await refreshReloads();
   }
 }
 
@@ -213,6 +271,12 @@ toggle.addEventListener("click", () => paused
   ? change("/api/enable_auto_off", "Auto-off resumed")
   : change("/api/disable_auto_off", "Auto-off paused"));
 refreshButton.addEventListener("click", refresh);
+setInterval(() => {
+  if (!saving && !document.hidden) refreshReloads();
+}, 4000);
+document.addEventListener("visibilitychange", () => {
+  if (!saving && !document.hidden) refreshReloads();
+});
 setInterval(() => {
   if (!saving && !refreshButton.disabled) refresh();
 }, 30000);
