@@ -1,15 +1,47 @@
 [Unit]
-Description=Print Server Web Dashboard
+Description=Print Server HTTPS Dashboard
 After=network-online.target cups-tapo.service
-Requires=cups-tapo.service
+Wants=cups-tapo.service
 
 [Service]
 Type=simple
-User=root
-WorkingDirectory=/home/pi/printserver
-ExecStart=/home/pi/printserver/venv/bin/python3 /home/pi/printserver/scripts/web_dashboard.py
-Restart=always
-RestartSec=10
+User=printdash
+Group=printdash
+SupplementaryGroups=lpadmin
+WorkingDirectory=/opt/print-dashboard/app
+EnvironmentFile=/etc/print-dashboard/interface
+Environment=PRINTSERVER_STATE_DIR=/var/lib/printserver PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+LoadCredential=tapo:/home/pi/.tapo_credentials
+LoadCredential=session:/etc/print-dashboard/session
+LoadCredential=password-hash:/etc/print-dashboard/password-hash
+LoadCredential=tls-key:/etc/print-dashboard/key.pem
+LoadCredential=tls-cert:/etc/print-dashboard/cert.pem
+ExecStart=/opt/print-dashboard/venv/bin/hypercorn --workers 1 --bind 0.0.0.0:5443 --insecure-bind 0.0.0.0:5000 --certfile %d/tls-cert --keyfile %d/tls-key --read-timeout 20 wsgi:scripts.web_dashboard:app
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/printserver
+InaccessiblePaths=-/etc/print-dashboard -/var/log -/run/systemd/journal
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAddressAllow=192.168.178.0/24
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target

@@ -18,6 +18,7 @@ from runtime_config import (
     is_auto_off_disabled,
 )
 from send_mail import send_print_job_notification
+from power_snapshot import publish
 
 # Timing
 CHECK_INTERVAL = 30     # seconds between CUPS checks
@@ -49,10 +50,11 @@ def get_job_signature(job):
     )
 
 
-def get_pending_jobs():
+def get_jobs(completed=False):
     jobs = []
     try:
-        result = subprocess.run(["lpstat", "-o"], capture_output=True, text=True)
+        query = ["lpstat", "-W", "completed", "-o"] if completed else ["lpstat", "-o"]
+        result = subprocess.run(query, capture_output=True, text=True, timeout=8, check=True)
         if result.stdout.strip():
             for line in result.stdout.strip().splitlines():
                 parts = line.split()
@@ -69,8 +71,8 @@ def get_pending_jobs():
                     }
                 )
     except Exception as e:
-        print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] Error getting pending jobs: {e}")
-        sys.stdout.flush()
+        print(f"Job list unavailable ({type(e).__name__})", flush=True)
+        return None
     return jobs
 
 
@@ -175,6 +177,7 @@ async def get_energy_data(plug):
 
 async def update_plug_statuses(plug_status):
     """Update plug_status dict with actual plug states"""
+    unavailable = set()
     for printer, ip in PRINTERS.items():
         try:
             plug = await Discover.discover_single(ip, username=TAPO_EMAIL, password=TAPO_PASSWORD)
@@ -183,7 +186,9 @@ async def update_plug_statuses(plug_status):
             if hasattr(plug, 'protocol') and hasattr(plug.protocol, 'close'):
                 await plug.protocol.close()
         except Exception as e:
+            unavailable.add(printer)
             print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] Error updating status for {printer}: {e}")
+    return unavailable
 
 
 async def turn_off(ip, printer):
@@ -205,6 +210,9 @@ async def main():
     plug_status = {}
     last_job_time = {}
     known_job_signatures = set()
+    # Ignore historical jobs at startup. Pick up jobs completed between polls
+    # without letting a read from the web dashboard change printer settings.
+    completed_seen = None
     auto_off_was_disabled = is_auto_off_disabled()
 
     # Initialize plug states
@@ -241,9 +249,19 @@ async def main():
         previous_plug_status = plug_status.copy()
 
         # Update plug statuses with actual states
-        await update_plug_statuses(plug_status)
-        pending_jobs = get_pending_jobs()
-        maybe_disable_auto_off_for_allowed_users(pending_jobs)
+        unavailable = await update_plug_statuses(plug_status)
+        pending_jobs = get_jobs()
+        if pending_jobs is None:
+            # Unknown queue state is not an empty queue. Keep power unchanged.
+            await asyncio.sleep(CHECK_INTERVAL)
+            continue
+        completed = get_jobs(completed=True)
+        recent = []
+        if completed is not None:
+            if completed_seen is not None:
+                recent = [j for j in completed[:10] if get_job_signature(j) not in completed_seen]
+            completed_seen = {get_job_signature(j) for j in completed[:10]}
+        maybe_disable_auto_off_for_allowed_users(pending_jobs + recent)
         notify_for_new_jobs(pending_jobs, known_job_signatures)
 
         now = time.time()
@@ -298,6 +316,7 @@ async def main():
             elif has_jobs and plug_status[printer]:
                 last_job_time[printer] = now
 
+        publish(last_job_time, plug_status, unavailable, pending_jobs)
         await asyncio.sleep(CHECK_INTERVAL)
 
 

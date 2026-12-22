@@ -224,6 +224,7 @@ setup_systemd_service() {
     sudo sed -i "s|WorkingDirectory=.*|WorkingDirectory=$PROJECT_DIR|" /etc/systemd/system/cups-tapo.service
     sudo sed -i "s|ExecStart=.*|ExecStart=$PROJECT_DIR/venv/bin/python $PROJECT_DIR/scripts/printserver_cups_tapo.py|" /etc/systemd/system/cups-tapo.service
 
+    sudo sed -i "s|^User=.*|User=$(id -un)|" /etc/systemd/system/cups-tapo.service
     # Reload systemd and enable service
     sudo systemctl daemon-reload
     sudo systemctl enable cups-tapo
@@ -235,17 +236,7 @@ setup_web_dashboard_service() {
     if [[ "$INSTALL_WEB_DASHBOARD" == "true" ]]; then
         print_step "Setting up web dashboard systemd service..."
 
-        # Copy service file
-        sudo cp web-dashboard.service /etc/systemd/system/
-
-        # Update service file with actual path
-        sudo sed -i "s|WorkingDirectory=.*|WorkingDirectory=$PROJECT_DIR|" /etc/systemd/system/web-dashboard.service
-        sudo sed -i "s|ExecStart=.*|ExecStart=$PROJECT_DIR/venv/bin/python $PROJECT_DIR/scripts/web_dashboard.py|" /etc/systemd/system/web-dashboard.service
-
-        # Reload systemd and enable service
-        sudo systemctl daemon-reload
-        sudo systemctl enable web-dashboard
-
+        bash "$PROJECT_DIR/scripts/install_dashboard.sh"
         print_step "Web dashboard systemd service configured"
     fi
 }
@@ -303,7 +294,7 @@ show_post_installation_steps() {
     echo "   sudo systemctl status web-dashboard"
     echo
     echo "4. Access the web dashboard:"
-    echo "   http://$(hostname -I | awk '{print $1}'):5000"
+    echo "   https://$(hostname -I | awk '{print $1}'):5443/"
     echo
     echo "5. View logs:"
     echo "   sudo journalctl -u cups-tapo -f"

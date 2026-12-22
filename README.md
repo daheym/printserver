@@ -436,35 +436,93 @@ The web dashboard provides a user-friendly interface to monitor and control your
 
 Dashboard-managed runtime settings are stored in `runtime_config.json`. The file is created automatically the first time you change the turn-off delay or temporarily disable auto-off from the dashboard.
 
-#### Manual Execution
-```bash
-python scripts/web_dashboard.py
-```
+#### Secure service
 
-Then open `http://localhost:5000` in your browser.
+On Raspberry Pi OS Bookworm, run **bash scripts/install_dashboard.sh** as the print server
+owner with empty queues, the existing cups-tapo service and ~/.tapo_credentials.
+The installer provisions Hypercorn in /opt/print-dashboard, a restricted printdash
+account and a local HTTPS certificate. Rerun after changing application code or config.py.
+The power manager and dashboard share /var/lib/printserver. Project JSON paths are symlinks.
 
-#### Automatic Service (Recommended)
-For the web dashboard to run automatically on boot:
+Use the HTTPS address printed by the installer. If `raspberrypi.local` resolves
+to the Pi's LAN address, https://raspberrypi.local:5443/ also works.
+Keep using the same address so your password manager recognizes the site.
+Read `~/.config/printserver/dashboard-password` over an authenticated SSH connection.
+Signing out or restarting the dashboard invalidates a session. Sessions expire after 12 hours.
 
-```bash
-# Copy the service file
-sudo cp web-dashboard.service /etc/systemd/system/
+**Saving the password in Chrome on Windows and Android**
 
-# Enable and start the service (credentials are inherited from environment)
-sudo systemctl daemon-reload
-sudo systemctl enable web-dashboard
-sudo systemctl start web-dashboard
+The installer creates a private certificate authority (CA) on the Pi. Chrome
+needs to trust its public certificate before it can save or fill passwords.
+Trusting a CA can affect other sites, so verify the file before importing it.
+If you previously imported the self-signed `dashboard.crt`, remove that old
+entry from Chrome when switching to the CA.
 
-# Check status
-sudo systemctl status web-dashboard
-```
+1. In Windows PowerShell, use your verified SSH connection to copy the public
+   CA. Replace `PI_LAN_IP` with the Pi's LAN IP and adjust the username if needed.
+   ```powershell
+   Set-Location "$HOME\Downloads"
+   scp pi@PI_LAN_IP:.config/printserver/printserver-ca.crt .
+   Get-FileHash .\printserver-ca.crt -Algorithm SHA256
+   ```
+   The file is in DER format. Its hash must match the installer's CA fingerprint
+   (ignore colons and case). To check the fingerprint again on the Pi, run
+   `sudo openssl x509 -in /etc/print-dashboard/ca/cert.pem -noout -fingerprint -sha256`.
+2. **Windows** — Open `chrome://certificate-manager/localcerts/usercerts`
+   in Chrome. Under **Trusted Certificates**, select **Import** and choose
+   `printserver-ca.crt`.
+3. **Android** — Copy the verified file to each device over USB. In Settings,
+   search for **Install a certificate**, select **CA certificate**, and choose
+   `printserver-ca.crt`. Confirm with your device PIN if prompted.
+4. Restart Chrome and visit the dashboard. Check that the connection is secure
+   before signing in. Bypassing the warning leaves password saving disabled.
 
-The dashboard will then be available at `http://localhost:5000` and start automatically on boot.
+**Certificate maintenance**
+
+The CA lasts ten years. Keep its private key in `/etc/print-dashboard/ca/key.pem`
+accessible only to root. Anyone who obtains it could impersonate websites on
+devices that trust this CA. Never send the key to a client. If the key is
+compromised, remove the CA from every device immediately.
+
+`print-dashboard-renew.timer` checks weekly and replaces the one-year server
+certificate when it has 30 days or less remaining. Renewal restarts only the
+dashboard and keeps the same CA, so devices need no update. Run the check
+manually with `sudo systemctl start print-dashboard-renew.service`. Rerun the
+installer if the Pi's LAN IP changes. Before the CA expires, plan to replace
+it and import its successor on every device.
+
+**Home Assistant and read-only access**
+
+Use `http://PI_LAN_IP:5000/` as the URL of a Home Assistant Webpage dashboard
+on the local HTTP instance. Keep the iframe sandbox enabled. The page accepts
+embedding from port 8123 on the Pi's LAN IP, its `.local` hostname and
+`homeassistant.local`. An HTTPS Home Assistant page cannot embed this HTTP view.
+
+Anyone on the allowed LAN can see printer names, power states, queue counts and
+auto-off status without signing in. The page refreshes every 30 seconds from
+the power manager's local snapshot. Missing or stale readings appear as unknown.
+Job details, history, usernames and printer controls stay on authenticated HTTPS.
+Select **Manage** to open that dashboard separately. Do not expose port 5000
+outside the LAN or proxy it to the internet.
+
+**Service access**
+
+The CUPS warm-up check on port 5000 is restricted to loopback. The login and
+controls run on HTTPS with no iframe access. The service uses lpadmin for CUPS
+and the manual duplex socket. It does not have sudo, home-directory or journal access.
+The manager exports CUPS sheet counts, queue counts, plug readings and countdown
+timestamps through /run/printserver-power.
+An unreachable plug shows Unknown. The power controls stay disabled until a reading arrives.
+The dashboard waits for the manager to report a timer before displaying a countdown.
+If the dashboard password is lost, move the existing password file and the root-owned
+/etc/print-dashboard/password-hash into a private backup, then rerun the installer
+to generate a new pair. Do not copy the password or TLS private key into this repository.
+A service restart reinitializes the timers of powered printers. Do this between jobs.
 
 **Features:**
 - **Monitor Print Jobs**: Printer power, queue counts and auto-off status refresh every 30 seconds or on demand
 - **View Pending Jobs**: Detailed list of all queued print jobs with user and file information
-- **Recent Completed Jobs**: Shows completion time, human-readable job size, and page count when CUPS page logging is enabled
+- **Recent Completed Jobs** shows completion time, job size and the sheet count reported by CUPS when page logging is enabled.
 - **Manual Plug Control**: Turn printers on/off manually
 - **Countdown Timer**: Adjust the auto-shutoff delay (1-60 minutes)
 - **Temporary Override**: Disable auto-shutoff for the configured runtime window (default: 2 hours, automatically reverts)

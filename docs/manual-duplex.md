@@ -6,7 +6,7 @@ Use the normal Windows print dialog with either HP queue. The Pi sends the front
 
 1. Open the [four-page check PDF](duplex-check.pdf). Use two sheets of plain A4 paper. Leave the 2100TN's rear bin closed so sheets collect face down in the top bin.
 2. Select **HP LaserJet CP1525N** or **HP LaserJet 2100TN** on the Pi. Choose **Print on both sides → Flip on long edge** in the application's print settings. Use one copy and one page per side. In Word, choose the standard duplex option. Word's separate manual mode would split the job itself.
-3. Open the [print dashboard](http://raspberrypi.local:5000/) on your phone or computer. Refresh any tab that was already open when the feature was installed. The dashboard checks for reload requests every four seconds.
+3. Open the [print dashboard](https://raspberrypi.local:5443/) on your phone or computer. Refresh any tab that was already open when the feature was installed. The dashboard checks for reload requests every four seconds.
 4. **Wait until every front has come out.** The USB transfer can finish before the printer finishes feeding paper. For this test you should see pages 1 and 3. Keep the stack face down with page 3's sheet on top.
 5. Reload using the table below. Click **Continue printing** on the card for your printer and job number. To abandon the job, remove any reloaded paper before clicking **Cancel job** so the next job gets clean paper.
 
@@ -22,7 +22,7 @@ The backs print in reverse order, 4 then 2. Turn the sheets like a book for the 
 - For an odd number of pages, **set aside the last printed front** before reloading. Its back stays blank. One-page jobs need no confirmation.
 - For multiple copies, reload once per copy. Keep enough blank paper in the regular cassette for the next copy.
 - Other jobs on the same queue wait. The power monitor sees a pending job throughout and the dashboard blocks power-off during the reload. CUPS cancellation or its job time limit can end a waiting job. Avoid restarting CUPS or the Pi mid-job, since the scheduler may start a job over.
-- Anyone with access to this trusted-LAN dashboard can release or cancel a waiting job. Check the printer and job number before continuing.
+- Anyone signed into the HTTPS dashboard can release or cancel a waiting job. Check the printer and job number before continuing.
 
 ## If Windows still offers only one-sided printing
 

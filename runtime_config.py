@@ -9,9 +9,13 @@ from config import (
 )
 
 
-RUNTIME_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "runtime_config.json")
+LOCAL_DIR = os.path.dirname(__file__)
+SHARED_DIR = "/var/lib/printserver"
+USE_SHARED = os.path.islink(os.path.join(LOCAL_DIR, "runtime_config.json"))
+STATE_DIR = os.getenv("PRINTSERVER_STATE_DIR", SHARED_DIR if USE_SHARED else LOCAL_DIR)
+RUNTIME_CONFIG_PATH = os.path.join(STATE_DIR, "runtime_config.json")
 AUTO_OFF_TRIGGER_HISTORY_PATH = os.path.join(
-    os.path.dirname(__file__), "auto_off_triggered_jobs.json"
+    STATE_DIR, "auto_off_triggered_jobs.json"
 )
 AUTO_OFF_DISABLE_DURATION = 2 * 60 * 60
 AUTO_OFF_TRIGGER_HISTORY_LIMIT = 20
@@ -74,6 +78,8 @@ def _atomic_write_json(path, data, prefix):
 
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
+            if STATE_DIR != LOCAL_DIR:
+                os.fchmod(f.fileno(), 0o660)
             json.dump(data, f, indent=2, sort_keys=True)
             f.write("\n")
         os.replace(temp_path, path)

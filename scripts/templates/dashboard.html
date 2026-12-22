@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ session.csrf }}">
   <title>Print Server Dashboard</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
@@ -28,6 +29,10 @@
       <div class="sync">
         <span id="last-update">Connecting…</span>
         <button id="refresh-button" aria-label="Refresh dashboard">{{ icon('refresh') }}<span>Refresh</span></button>
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <button type="submit">Sign out</button>
+        </form>
       </div>
     </div>
   </header>

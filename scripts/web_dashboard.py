@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
 import asyncio
-import datetime
-import glob
-import gzip
-import json
 import os
 import subprocess
 import sys
@@ -14,15 +10,15 @@ from kasa import Discover
 # Add parent directory to path for config import
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 import manual_duplex as duplex
+from dashboard_access import configure_access
+from power_snapshot import snapshot
 from config import PRINTERS, PRINTER_WARMUP_SECONDS, TAPO_EMAIL, TAPO_PASSWORD
 from runtime_config import (
     disable_auto_off as disable_auto_off_config,
-    disable_auto_off_for_job,
     enable_auto_off as enable_auto_off_config,
     get_auto_off_disable_duration,
     get_auto_off_disable_users,
     get_turn_off_delay,
-    has_auto_off_triggered_job,
     is_auto_off_disabled,
     load_runtime_config,
     set_turn_off_delay,
@@ -31,12 +27,40 @@ from runtime_config import (
 
 app = Flask(__name__)
 
-# Global state (in a real app, use a database or proper state management)
-global_state = {
-    'plug_status': {},
-    'last_job_time': {},
-    'last_update': 0
-}
+
+def read_only_view(target):
+    """Render only aggregate readings. HTTP requests never poll hardware or CUPS."""
+    data = snapshot()
+    now = time.time()
+    config = load_runtime_config()
+    paused = config["auto_off_disabled_until"] > now
+    printers = []
+    for queue in PRINTERS:
+        power = data.get("power", {}).get(queue)
+        count = data.get("queued", {}).get(queue)
+        start = data.get("timers", {}).get(queue)
+        detail = ""
+        if power is True:
+            if paused:
+                detail = "Auto-off paused"
+            elif count:
+                detail = "Auto-off after jobs finish"
+            elif start and count == 0:
+                seconds = max(0, int(config["turn_off_delay"] - (now - start)))
+                detail = f"Off in {seconds // 60}:{seconds % 60:02d}" if seconds else "Shutting down soon"
+            else:
+                detail = "Waiting for timer"
+        printers.append({
+            "name": queue.replace("_", " ").replace("Laserjet", "LaserJet").replace("OptraN", "Optra N"),
+            "image": "cp1525" if "CP1525" in queue else "optra" if "Optra" in queue else "laser",
+            "power": power, "queued": count, "detail": detail,
+        })
+    updated = time.strftime("%H:%M:%S", time.localtime(data["updated"])) if "queued" in data else None
+    return render_template("open_dashboard.html", target=target, printers=printers,
+                           updated=updated, paused=paused)
+
+
+configure_access(app, read_only_view)
 
 def format_duration_label(seconds):
     """Return a short human-readable duration label for the UI."""
@@ -51,9 +75,13 @@ def format_duration_label(seconds):
 
 def cups_queue_has_jobs(printer_name):
     """Check if there are jobs in a CUPS printer queue"""
-    result = subprocess.run(
-        ["lpstat", "-o", printer_name], capture_output=True, text=True
-    )
+    try:
+        result = subprocess.run(
+            ["lpstat", "-o", printer_name], capture_output=True, text=True, timeout=8, check=True
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        app.logger.warning("Cannot read queue status (%s)", type(exc).__name__)
+        return None
     return bool(result.stdout.strip())
 
 def parse_printer_job(printer_job):
@@ -61,11 +89,6 @@ def parse_printer_job(printer_job):
     if '-' not in printer_job:
         return None, None
     return printer_job.rsplit('-', 1)
-
-
-def normalize_username(username):
-    """Normalize usernames for config matching."""
-    return str(username).strip().lower()
 
 
 def format_job_size(num_bytes):
@@ -92,35 +115,13 @@ def format_job_size(num_bytes):
     return f"{size} bytes"
 
 
-def get_completed_job_page_counts(job_keys):
-    """Read CUPS page logs and count printed pages for the requested jobs."""
-    page_counts = {key: 0 for key in job_keys}
-    page_log_paths = sorted(glob.glob("/var/log/cups/page_log*"))
-
-    for path in page_log_paths:
-        try:
-            opener = gzip.open if path.endswith(".gz") else open
-            with opener(path, "rt", encoding="utf-8", errors="replace") as handle:
-                for line in handle:
-                    parts = line.strip().split()
-                    if len(parts) < 3:
-                        continue
-
-                    key = (parts[0], parts[2])
-                    if key in page_counts:
-                        page_counts[key] += 1
-        except OSError:
-            continue
-
-    return page_counts
-
 def get_pending_jobs():
     """Get detailed information about all pending print jobs"""
     jobs = []
     try:
         # Get all jobs from all printers
         result = subprocess.run(
-            ["lpstat", "-o"], capture_output=True, text=True
+            ["lpstat", "-o"], capture_output=True, text=True, timeout=8
         )
 
         if result.stdout.strip():
@@ -152,7 +153,7 @@ def get_recent_completed_jobs(limit=3):
     jobs = []
     try:
         result = subprocess.run(
-            ["lpstat", "-W", "completed", "-o"], capture_output=True, text=True
+            ["lpstat", "-W", "completed", "-o"], capture_output=True, text=True, timeout=8
         )
 
         if result.stdout.strip():
@@ -171,12 +172,9 @@ def get_recent_completed_jobs(limit=3):
                         })
 
             if jobs:
-                page_counts = get_completed_job_page_counts({
-                    (job['printer'], job['job_id']) for job in jobs
-                })
-
+                page_counts = snapshot().get("pages", {})
                 for job in jobs:
-                    pages = page_counts.get((job['printer'], job['job_id']))
+                    pages = page_counts.get(f"{job['printer']}-{job['job_id']}")
                     if pages:
                         job['pages'] = pages
     except Exception as e:
@@ -185,119 +183,23 @@ def get_recent_completed_jobs(limit=3):
     return jobs
 
 
-def find_matching_auto_off_job(jobs, allowed_users):
-    """Return the first job that should trigger the auto-off override."""
-    if not allowed_users:
-        return None
-
-    allowed = {normalize_username(user) for user in allowed_users if str(user).strip()}
-    if not allowed:
-        return None
-
-    for job in jobs:
-        username = normalize_username(job.get('user', ''))
-        if username in allowed:
-            return job
-
-    return None
-
-
-def maybe_disable_auto_off_for_allowed_users(pending_jobs=None, recent_jobs=None):
-    """Disable auto-off once for newly seen jobs from configured users."""
-    allowed_users = get_auto_off_disable_users()
-    if not allowed_users:
-        return None
-
-    if pending_jobs is None:
-        pending_jobs = get_pending_jobs()
-
-    matching_job = find_matching_auto_off_job(pending_jobs, allowed_users)
-    if matching_job is None:
-        if recent_jobs is None:
-            recent_jobs = get_recent_completed_jobs(limit=10)
-        matching_job = find_matching_auto_off_job(recent_jobs, allowed_users)
-
-    if matching_job is None:
-        return None
-
-    job_signature = (
-        f"{matching_job.get('printer', '')}-"
-        f"{matching_job.get('job_id', '')}-"
-        f"{normalize_username(matching_job.get('user', ''))}"
-    )
-
-    try:
-        if has_auto_off_triggered_job(job_signature):
-            return None
-        disable_auto_off_for_job(job_signature)
-        return matching_job
-    except ValueError:
-        return None
-    except Exception as e:
-        print(f"Error auto-disabling auto-off for user job {job_signature}: {e}")
-        return None
-
-def get_printer_countdowns():
-    """Get countdown information directly from journalctl logs"""
-    countdowns = {}
-    try:
-        # Get recent logs from the cups-tapo service
-        result = subprocess.run(
-            ["sudo", "journalctl", "-u", "cups-tapo", "--no-pager", "-n", "100"],
-            capture_output=True, text=True
-        )
-
-        if result.stdout.strip():
-            lines = result.stdout.strip().split('\n')
-            # Process lines in reverse order (most recent first)
-            for line in reversed(lines):
-                # Look for countdown messages: "[time] printer: No jobs, turning off in X seconds"
-                if "No jobs, turning off in" in line and "seconds" in line:
-                    # Parse the log format: "Dec 30 11:57:02 raspberrypi python3[282251]: [11:57:02] HP_Laserjet_2100TN: No jobs, turning off in 113 seconds"
-                    # Find the second timestamp bracket
-                    first_bracket_end = line.find(']')
-                    if first_bracket_end > 0:
-                        second_bracket_start = line.find('[', first_bracket_end)
-                        if second_bracket_start > 0:
-                            second_bracket_end = line.find(']', second_bracket_start)
-                            if second_bracket_end > 0:
-                                after_second_timestamp = line[second_bracket_end + 1:].strip()
-                                # Now find the printer name before the first colon
-                                colon_pos = after_second_timestamp.find(':')
-                                if colon_pos > 0:
-                                    printer_name = after_second_timestamp[:colon_pos].strip()
-
-                                    # Find the countdown value
-                                    countdown_part = "turning off in"
-                                    countdown_start = line.find(countdown_part)
-                                    if countdown_start > 0:
-                                        after_countdown = line[countdown_start + len(countdown_part):]
-                                        seconds_part = after_countdown.split()[0]
-                                        try:
-                                            countdown_seconds = int(seconds_part)
-                                            # Only use this if we haven't seen this printer before (most recent)
-                                            if printer_name not in countdowns:
-                                                countdowns[printer_name] = countdown_seconds
-                                        except ValueError:
-                                            pass
-
-    except Exception as e:
-        print(f"Error getting countdowns from journalctl: {e}")
-
-    return countdowns
-
 async def get_plug_status(ip):
     """Get plug status asynchronously"""
+    plug = None
     try:
-        plug = await Discover.discover_single(ip, username=TAPO_EMAIL, password=TAPO_PASSWORD)
-        await plug.update()
-        status = plug.is_on
-        if hasattr(plug, 'protocol') and hasattr(plug.protocol, 'close'):
-            await plug.protocol.close()
-        return status
+        async with asyncio.timeout(8):
+            plug = await Discover.discover_single(ip, username=TAPO_EMAIL, password=TAPO_PASSWORD)
+            await plug.update()
+            return plug.is_on
     except Exception as e:
-        print(f"Error getting plug status for {ip}: {e}")
-        return False
+        app.logger.warning("Cannot read plug status (%s)", type(e).__name__)
+        return None
+    finally:
+        if plug is not None and getattr(plug, "protocol", None):
+            await plug.protocol.close()
+
+async def read_plugs():
+    return await asyncio.gather(*(get_plug_status(ip) for ip in PRINTERS.values()))
 
 async def control_plug(ip, action):
     """Control plug (on/off)"""
@@ -312,7 +214,7 @@ async def control_plug(ip, action):
             await plug.protocol.close()
         return True
     except Exception as e:
-        print(f"Error controlling plug {ip}: {e}")
+        app.logger.warning("Cannot switch plug (%s)", type(e).__name__)
         return False
 
 
@@ -337,7 +239,7 @@ def cancel_print_job(printer, job_id):
     """Cancel a specific CUPS print job."""
     try:
         result = subprocess.run(
-            ["cancel", f"{printer}-{job_id}"], capture_output=True, text=True
+            ["cancel", f"{printer}-{job_id}"], capture_output=True, text=True, timeout=8
         )
         if result.returncode == 0:
             return True, None
@@ -356,12 +258,6 @@ def index():
 def get_status():
     """Get current status of all printers"""
     now = time.time()
-    pending_jobs = get_pending_jobs()
-    recent_jobs = get_recent_completed_jobs(limit=10)
-    triggered_job = maybe_disable_auto_off_for_allowed_users(
-        pending_jobs=pending_jobs,
-        recent_jobs=recent_jobs,
-    )
     runtime_config = load_runtime_config()
     current_turn_off_delay = runtime_config['turn_off_delay']
     auto_off_disabled_until = runtime_config['auto_off_disabled_until']
@@ -370,34 +266,25 @@ def get_status():
     auto_off_disable_duration = runtime_config['auto_off_disable_duration']
     auto_off_disable_users = runtime_config.get('auto_off_disable_users', [])
 
-    # Get countdowns directly from journalctl logs
-    journal_countdowns = get_printer_countdowns()
+    # The manager publishes sanitized values. A page refresh never changes the timer.
+    timers = snapshot().get("timers", {})
 
     printers_data = {}
+    states = asyncio.run(read_plugs())
 
-    for printer, ip in PRINTERS.items():
+    for (printer, ip), plug_status in zip(PRINTERS.items(), states):
         has_jobs = cups_queue_has_jobs(printer)
-        plug_status = asyncio.run(get_plug_status(ip))
 
-        # Use countdown from journalctl if available, otherwise calculate
         countdown_remaining = 0
         if plug_status:
             if has_jobs:
                 # If printer has jobs, countdown starts after jobs are done
                 countdown_remaining = -1  # Special value to indicate active with jobs
-            elif printer in journal_countdowns:
-                # Use countdown directly from journalctl
-                countdown_remaining = journal_countdowns[printer]
+            elif timers.get(printer, 0) > 0:
+                countdown_remaining = max(0, int(current_turn_off_delay - (now - timers[printer])))
             else:
-                # Fallback: calculate using same logic as main service
-                last_job = global_state['last_job_time'].get(printer, 0)
-                if last_job > 0:
-                    remaining = current_turn_off_delay - (now - last_job)
-                    countdown_remaining = max(0, int(remaining))
-                else:
-                    # Just turned on, start countdown now
-                    global_state['last_job_time'][printer] = now
-                    countdown_remaining = current_turn_off_delay
+                # Only the power manager knows when the timer actually started.
+                countdown_remaining = None
 
         printers_data[printer] = {
             'has_jobs': has_jobs,
@@ -417,7 +304,7 @@ def get_status():
             'auto_off_disable_duration': auto_off_disable_duration,
             'auto_off_disable_duration_label': format_duration_label(auto_off_disable_duration),
             'auto_off_disable_users': auto_off_disable_users,
-            'auto_off_triggered_by_user_job': triggered_job,
+            'auto_off_triggered_by_user_job': None,
             'auto_off_last_trigger': runtime_config.get('auto_off_last_trigger'),
         },
         'timestamp': now
@@ -447,18 +334,13 @@ def control_printer_plug(printer, action):
 
     if action == 'off' and printer in duplex.DRIVERS and duplex.exchange(printer):
         return jsonify({'error': 'Finish or cancel the manual duplex job first.'}), 409
+    if action == 'off' and cups_queue_has_jobs(printer) is None:
+        return jsonify({'error': 'CUPS queue status is unavailable. Try again later.'}), 503
 
     ip = PRINTERS[printer]
     success = asyncio.run(control_plug(ip, action))
 
     if success:
-        # Update global state
-        global_state['plug_status'][printer] = (action == 'on')
-        if action == 'on':
-            global_state['last_job_time'][printer] = time.time()
-        elif action == 'off':
-            global_state['last_job_time'][printer] = 0
-
         return jsonify({'success': True})
     else:
         return jsonify({'error': 'Failed to control plug'}), 500
@@ -548,10 +430,9 @@ def continue_duplex(printer, job_id):
 def get_jobs():
     """Get pending print jobs"""
     jobs = get_pending_jobs()
-    maybe_disable_auto_off_for_allowed_users(pending_jobs=jobs)
     return jsonify({'jobs': jobs})
 
-@app.route('/api/jobs/<printer>/<job_id>/cancel', methods=['POST'])
+@app.route('/api/jobs/<printer>/<int:job_id>/cancel', methods=['POST'])
 def cancel_job(printer, job_id):
     """Cancel a specific pending print job."""
     if printer not in PRINTERS:
@@ -566,13 +447,4 @@ def cancel_job(printer, job_id):
 def get_recent_jobs():
     """Get the most recent completed print jobs"""
     jobs = get_recent_completed_jobs(3)
-    maybe_disable_auto_off_for_allowed_users(recent_jobs=jobs)
     return jsonify({'jobs': jobs})
-
-if __name__ == '__main__':
-    # Initialize global state
-    for printer in PRINTERS:
-        global_state['plug_status'][printer] = False
-        global_state['last_job_time'][printer] = 0
-
-    app.run(host='0.0.0.0', port=5000, debug=True)

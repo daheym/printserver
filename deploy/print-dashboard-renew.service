@@ -1,0 +1,15 @@
+[Unit]
+Description=Check the print dashboard HTTPS certificate and renew when needed
+After=time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/print-dashboard/dashboard_tls.sh --renew /etc/print-dashboard
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/etc/print-dashboard
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX

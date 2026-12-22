@@ -42,20 +42,28 @@ function printerCard(queue, printer, jobs) {
   card.querySelector("h3").textContent = name;
   card.querySelector("h3").title = queue;
   const status = card.querySelector(".badge");
-  if (on && busy) badge(status, "Active", "active");
+  if (on == null) badge(status, "Unknown", "paused");
+  else if (on && busy) badge(status, "Active", "active");
   else if (on) badge(status, "On", "on");
   else badge(status, "Off", "");
 
   card.querySelector(".queued").textContent = count
     ? count + (count === 1 ? " job queued" : " jobs queued")
-    : busy ? "Jobs queued" : "No jobs queued";
+    : printer.has_jobs == null ? "Queue unavailable" : busy ? "Jobs queued" : "No jobs queued";
   const detail = card.querySelector("small");
-  if (on && paused) detail.textContent = "Auto-off paused";
+  if (on == null) detail.textContent = "Power status unavailable";
+  else if (on && paused) detail.textContent = "Auto-off paused";
   else if (on && busy) detail.textContent = "Auto-off after jobs finish";
+  else if (on && printer.countdown_remaining == null) detail.textContent = "Waiting for timer";
   else if (on) detail.textContent = printer.countdown_remaining > 0
     ? "Off in " + duration(printer.countdown_remaining) : "Shutting down soon";
 
   const button = card.querySelector("button");
+  if (on == null || (on && printer.has_jobs == null)) {
+    button.disabled = true;
+    button.querySelector("span").textContent = "Unavailable";
+    return card;
+  }
   const action = on ? "off" : "on";
   button.classList.add(action);
   button.dataset.queue = queue;
@@ -89,7 +97,7 @@ function renderJobs(jobs, completed) {
       item.querySelector(".cancel").remove();
       // Keep the time and zone together on narrow screens.
       item.querySelector("time").textContent = job.completed_at.replace(/(\d+:\d+:\d+) /, "$1\u00a0");
-      const pages = job.pages && job.pages + (job.pages === 1 ? " page" : " pages");
+      const pages = job.pages && job.pages + (job.pages === 1 ? " sheet" : " sheets");
       item.querySelector(".metadata span").textContent = [job.size, pages].filter(Boolean).join(" · ");
     } else {
       item.querySelector(".metadata").remove();
@@ -126,7 +134,15 @@ function renderSettings(config) {
 }
 
 async function request(url, options) {
+  if (options?.method === "POST") {
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    options.headers = {...options.headers, "X-CSRF-Token": csrf};
+  }
   const response = await fetch(url, options);
+  if (response.status === 401) {
+    window.location.replace("/login");
+    throw new Error("Session expired. Please sign in again.");
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || "Server returned " + response.status);

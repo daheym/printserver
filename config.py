@@ -34,6 +34,8 @@ def load_key_value_file(path):
 
 
 def load_credentials():
+    if os.environ.get("CREDENTIALS_DIRECTORY"):
+        return load_key_value_file(os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "tapo"))
     credentials_file = os.path.join(os.path.dirname(__file__), '..', '.tapo_credentials')
     return load_key_value_file(credentials_file)
 
